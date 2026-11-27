@@ -1,0 +1,9 @@
+pandas~=2.2
+numpy~=2.5
+pyarrow>=26.0
+scipy~=1.18
+scikit-learn~=1.9
+networkx~=3.6
+pgmpy~=1.1.2
+tigramite~=5.2
+matplotlib~=3.11
