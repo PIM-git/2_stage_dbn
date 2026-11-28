@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windowed DBN explorer</title>
+<style>
+  :root{
+    --bg:#ffffff; --panel:#f5f8fa; --line:#d8e1e8; --ink:#1a2a33; --muted:#6a7b86;
+    --tu:#006699; --tu-deep:#00456b; --tu-pale:#9ec4d8; --acc:#cc6600; --acc-pale:#f3e3d2;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{border-bottom:3px solid var(--tu);padding:18px 24px;display:flex;
+         align-items:baseline;gap:16px;flex-wrap:wrap}
+  header h1{margin:0;font-size:20px;font-weight:600;color:var(--tu-deep)}
+  header .sub{color:var(--muted);font-size:13px}
+  .wrap{display:grid;grid-template-columns:320px 1fr;gap:0;min-height:calc(100vh - 62px)}
+  aside{background:var(--panel);border-right:1px solid var(--line);padding:20px;overflow-y:auto}
+  main{padding:22px 26px;overflow-y:auto}
+  .grp{margin-bottom:22px}
+  .grp h2{margin:0 0 9px;font-size:11px;font-weight:700;letter-spacing:.9px;
+          text-transform:uppercase;color:var(--tu)}
+  label.row{display:flex;justify-content:space-between;align-items:center;gap:10px;
+            margin-bottom:7px;font-size:13px}
+  select,input[type=search]{width:100%;padding:7px 9px;border:1px solid var(--line);
+            border-radius:6px;background:#fff;color:var(--ink);font-size:13px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .seg button{flex:1;padding:7px 4px;border:0;background:#fff;color:var(--ink);
+              font-size:12.5px;cursor:pointer}
+  .seg button[aria-pressed=true]{background:var(--tu);color:#fff;font-weight:600}
+  .seg button:disabled{opacity:.4;cursor:not-allowed}
+  .facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+  .fact{background:#fff;border:1px solid var(--line);border-radius:7px;padding:9px 10px}
+  .fact b{display:block;font-size:17px;color:var(--tu-deep);font-variant-numeric:tabular-nums}
+  .fact span{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--tu);
+     background:var(--panel);position:sticky;top:0}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .bar{height:9px;border-radius:5px;background:var(--tu);display:inline-block;vertical-align:middle}
+  .bar.a{background:var(--acc)}
+  .chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;
+        background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+  .chip.on{background:var(--acc-pale);border-color:var(--acc);color:#8a4400}
+  h3{margin:26px 0 10px;font-size:15px;color:var(--tu-deep)}
+  h3:first-child{margin-top:0}
+  .mono{font-family:var(--mono);font-size:12px}
+  .note{color:var(--muted);font-size:12px;margin:6px 0 0}
+  .empty{color:var(--muted);padding:40px 0;text-align:center}
+  svg{display:block;max-width:100%}
+  @media(max-width:900px){.wrap{grid-template-columns:1fr}aside{border-right:0;
+        border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Windowed DBN explorer</h1>
+  <span class="sub" id="hdr">loading…</span>
+</header>
+
+<div class="wrap">
+<aside>
+  <div class="grp">
+    <h2>Run</h2>
+    <label class="row"><span>Top&nbsp;K alarms</span></label><select id="selK"></select>
+    <label class="row" style="margin-top:9px"><span>Feature levels</span></label><select id="selL"></select>
+    <label class="row" style="margin-top:9px"><span>Window length</span></label><select id="selW"></select>
+    <label class="row" style="margin-top:9px"><span>Influence metric</span></label><select id="selM"></select>
+  </div>
+
+  <div class="grp">
+    <h2>Structure learner</h2>
+    <div class="seg" id="segLearner">
+      <button data-v="screen" aria-pressed="true">lag-1 screen</button>
+      <button data-v="pcmci" aria-pressed="false">full PCMCI</button>
+    </div>
+    <p class="note" id="learnerNote"></p>
+  </div>
+
+  <div class="grp">
+    <h2>This run</h2>
+    <div class="facts" id="facts"></div>
+  </div>
+
+  <div class="grp">
+    <h2>Rank alarms by</h2>
+    <div class="seg" id="segMetric">
+      <button data-v="posterior_shift" aria-pressed="true">influence</button>
+      <button data-v="composite" aria-pressed="false">composite</button>
+      <button data-v="structural" aria-pressed="false">structural</button>
+    </div>
+    <p class="note" id="metricNote">Information the alarm carries about the next window, in bits.</p>
+  </div>
+
+  <div class="grp">
+    <h2>Filter alarms</h2>
+    <input type="search" id="q" placeholder="alarm or identifier…">
+    <label class="row" style="margin-top:9px">
+      <span>Hide thin support</span>
+      <input type="checkbox" id="thin">
+    </label>
+    <p class="note">Hides alarms the run flagged as low support, where the CPT is mostly prior.</p>
+  </div>
+</aside>
+
+<main id="main"><div class="empty">loading…</div></main>
+</div>
+
+<script>
+const S = { index:null, runs:[], run:null, learner:'screen', q:'', thin:false,
+             metric:'posterior_shift' };
+const $  = s => document.querySelector(s);
+const fmt = (v,d=3) => (v===null||v===undefined||Number.isNaN(v)) ? '–' : (+v).toFixed(d);
+
+async function boot(){
+  try{
+    S.index = await (await fetch('data/explorer/index.json')).json();
+  }catch(e){
+    $('#main').innerHTML = '<div class="empty">Could not load '
+      + '<code class="mono">data/explorer/index.json</code>.<br><br>'
+      + 'Run <code class="mono">python export_explorer.py</code> first, then serve this folder with'
+      + '<br><code class="mono">python -m http.server 8000</code> and open '
+      + '<code class="mono">http://localhost:8000/explorer.html</code>.'
+      + '<br><br>Opening the file directly with file:// will not work: the browser blocks the fetch.</div>';
+    $('#hdr').textContent = 'no data';
+    return;
+  }
+  S.runs = S.index.runs || [];
+  if(!S.runs.length){ $('#main').innerHTML='<div class="empty">index.json has no runs.</div>'; return; }
+  buildSelectors();
+  wire();
+  load();
+}
+
+const uniq = (a) => [...new Set(a)].sort((x,y)=> (+x||x)>(+y||y)?1:-1);
+
+function buildSelectors(){
+  const r = S.runs;
+  fill('#selK', uniq(r.map(x=>x.top_k)),            v=>`${v} alarms`);
+  fill('#selL', uniq(r.map(x=>x.feature_levels)),   v=>`${v} levels`);
+  fill('#selW', uniq(r.map(x=>x.window_s)),         v=>`${v} s`);
+  fill('#selM', uniq(r.map(x=>x.influence_metric)), v=>v.replace(/_/g,' '));
+}
+function fill(sel, vals, lab){
+  $(sel).innerHTML = vals.map(v=>`<option value="${v}">${lab(v)}</option>`).join('');
+}
+
+function match(){
+  const k=$('#selK').value, l=$('#selL').value, w=$('#selW').value, m=$('#selM').value;
+  return S.runs.filter(x => String(x.top_k)===k && String(x.feature_levels)===l
+        && String(x.window_s)===w && x.influence_metric===m);
+}
+
+function wire(){
+  ['#selK','#selL','#selW','#selM'].forEach(s=>$(s).addEventListener('change', load));
+  $('#segLearner').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b||b.disabled) return;
+    S.learner=b.dataset.v; load();
+  });
+  $('#segMetric').addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    S.metric=b.dataset.v;
+    document.querySelectorAll('#segMetric button').forEach(x=>
+      x.setAttribute('aria-pressed', String(x.dataset.v===S.metric)));
+    $('#metricNote').textContent = {
+      posterior_shift:'Information the alarm carries about the next window, in bits.',
+      composite:'Mean percentile rank over the six selection criteria, before the model is built.',
+      structural:'Position in the learned graph: how many edges the alarm carries.'}[S.metric];
+    render();
+  });
+  $('#q').addEventListener('input', e=>{ S.q=e.target.value.toLowerCase(); render(); });
+  $('#thin').addEventListener('change', e=>{ S.thin=e.target.checked; render(); });
+}
+
+async function load(){
+  const cands = match();
+  const byLearner = Object.fromEntries(cands.map(c=>[c.learner, c]));
+  document.querySelectorAll('#segLearner button').forEach(b=>{
+    const has = !!byLearner[b.dataset.v];
+    b.disabled = !has;
+    b.setAttribute('aria-pressed', String(has && b.dataset.v===S.learner));
+  });
+  let pick = byLearner[S.learner] || cands[0];
+  if(!pick){ $('#main').innerHTML='<div class="empty">No run at this combination.</div>'; return; }
+  if(pick.learner!==S.learner){
+    S.learner=pick.learner;
+    document.querySelectorAll('#segLearner button').forEach(b=>
+      b.setAttribute('aria-pressed', String(b.dataset.v===S.learner)));
+  }
+  $('#learnerNote').textContent = (S.index.learners||{})[S.learner] || '';
+  $('#main').innerHTML = '<div class="empty">loading run…</div>';
+  S.run = await (await fetch(`data/explorer/${pick.tag}.json`)).json();
+  $('#hdr').textContent = `${S.run.tag} · ${S.run.nWindows.toLocaleString()} windows `
+                        + `· ${(+S.run.spanDays).toFixed(1)} days`;
+  renderFacts(); render();
+}
+
+function renderFacts(){
+  const s=S.run.stageSummary, hp=S.run.hyperparameters;
+  const f=[['CPT occupancy', (100*s.cptOccupancy).toFixed(1)+'%'],
+           ['Horizon', hp.horizon_steps+' steps'],
+           ['Intra edges', s.intraEdges],
+           ['Inter edges', s.interEdges],
+           ['Cross-alarm', s.interCrossAlarm],
+           ['Max in-degree', s.maxInDegree]];
+  $('#facts').innerHTML = f.map(([k,v])=>`<div class="fact"><b>${v}</b><span>${k}</span></div>`).join('');
+}
+
+function influenceRows(){
+  const meta = S.run.alarmMeta || {};
+  return (S.run.influence||[]).map(r=>({
+    alarm: r.alarm,
+    code:  r.best_code ?? (meta[r.alarm]||{}).codes?.join('+') ?? '',
+    text:  r.text || (meta[r.alarm]||{}).text || '',
+    type:  (meta[r.alarm]||{}).atype || '',
+    score: +r[S.metric],
+    n:     r.n_active_slices ?? null,
+    thin:  !!r.low_support
+  }));
+}
+
+function render(){
+  if(!S.run) return;
+  let rows = influenceRows();
+  if(S.q) rows = rows.filter(r => (r.alarm+' '+r.code+' '+r.text).toLowerCase().includes(S.q));
+  if(S.thin) rows = rows.filter(r => !r.thin);
+  rows.sort((a,b)=> (b.score||0)-(a.score||0));
+  const max = Math.max(...rows.map(r=>r.score||0), 0.001);
+
+  const prec = ((S.run.interaction||{}).precedence||[])
+      .filter(p=>p.verdict==='ordered')
+      .filter(p=>!S.q || (p.leads+' '+p.follows).toLowerCase().includes(S.q))
+      .slice(0,12);
+
+  const roll = ((S.run.evaluation||{}).rolling)||{};
+
+  $('#main').innerHTML = `
+  <h3>Influence of each selected alarm</h3>
+  ${rows.length? `<table><thead><tr>
+      <th>Alarm</th><th>Identifier</th><th>Type</th><th class="num">Score</th>
+      <th style="width:30%"></th><th class="num">Active windows</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr>
+      <td title="${(r.text||'').replace(/"/g,'&quot;')}">${r.alarm}</td>
+      <td class="mono">${r.code}</td>
+      <td><span class="chip">${r.type||'–'}</span></td>
+      <td class="num">${fmt(r.score)}</td>
+      <td><span class="bar${r.thin?' a':''}" style="width:${
+            Math.max(2,100*(r.score||0)/max)}%"></span></td>
+      <td class="num">${r.n===null?'–':r.n.toLocaleString()}${
+            r.thin?' <span class="chip on">thin</span>':''}</td>
+    </tr>`).join('')}
+    </tbody></table>
+    <p class="note">Orange marks alarms the run flagged as thin support, where the CPT is
+       mostly prior. Hover an alarm name for its message text.</p>`
+   : '<div class="empty">No alarm matches the filter.</div>'}
+
+  <h3>Established alarm order</h3>
+  ${prec.length? `<table><thead><tr>
+      <th>Leads</th><th>Follows</th><th class="num">A first</th>
+      <th class="num">B first</th><th class="num">Share</th></tr></thead><tbody>
+    ${prec.map(p=>`<tr><td>${p.leads}</td><td>${p.follows}</td>
+      <td class="num">${p.n_forward}</td><td class="num">${p.n_reverse}</td>
+      <td class="num">${fmt(p.forward_share,3)}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="note">Only pairs whose Wilson interval excludes 0.5 are listed.</p>`
+   : '<div class="empty">No ordered pair at this combination.</div>'}
+
+  <h3>Forecast accuracy</h3>
+  ${Object.keys(roll).length? `<table><thead><tr>
+      <th>Target</th><th class="num">1 step</th><th class="num">Persistence</th>
+      <th class="num">Horizon</th></tr></thead><tbody>
+    ${Object.entries(roll).map(([t,v])=>`<tr><td class="mono">${t}</td>
+      <td class="num">${fmt((v.lag1||{}).auc_mean)}</td>
+      <td class="num">${fmt((v.lag1||{}).persistence_auc_mean)}</td>
+      <td class="num">${fmt((v[Object.keys(v).find(k=>k!=='lag1')]||{}).auc_mean)}</td>
+    </tr>`).join('')}
+    </tbody></table>
+    <p class="note">Mean AUC over rolling-origin folds. A model only earns its keep where it
+       beats persistence.</p>` : ''}
+  `;
+}
+boot();
+</script>
+</body>
+</html>
